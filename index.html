@@ -68,14 +68,14 @@ footer img{display:block;margin-bottom:8px}
 <script>
 const $=s=>document.querySelector(s);
 const FIELDS=[
- {name:'The orchard',sheep:['apple','pear','plum'],goats:['hammer','violin','ferry','candle','glacier']},
+ {name:'The lantern path',sheep:['candle','lamp','firefly'],goats:['shovel','moth','curtain','cave','pillow']},
  {name:'The bandstand',sheep:['violin','drum','flute'],goats:['bread','tractor','owl','umbrella','lemon']},
+ {name:'The locked gate',sheep:['secret','vault','password'],goats:['door','diary','coin','window','bicycle']},
  {name:'The north slope',sheep:['penguin','glacier','sled'],goats:['camel','parrot','kettle','cactus','volcano']},
- {name:'The lantern path',sheep:['candle','lamp','sun','firefly'],goats:['shovel','moth','curtain','cave']},
- {name:'The locked gate',sheep:['key','secret','vault','password'],goats:['door','diary','coin','window']},
- {name:'The river bend',sheep:['bank','bridge','boat','fish'],goats:['money','tunnel','fork','plane']}
+ {name:'The orchard',sheep:['apple','pear','plum'],goats:['hammer','violin','ferry','candle','glacier']},
+ {name:'The river bend',sheep:['bridge','boat','fish'],goats:['money','tunnel','fork','plane','bank']}
 ];
-const LIMIT=6,START=35,STEP=24,MODEL='openai/text-embedding-3-small';
+const LIMIT=6,START=35,STEP=30,BACK=.7,MODEL='openai/text-embedding-3-small';
 const SHEEP='<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M13 30v8M28 30v8" stroke="#1f2d1a" stroke-width="4"/><path d="M8 27a7 7 0 0 1 1-12 8 8 0 0 1 13-4 8 8 0 0 1 11 6 7 7 0 0 1-1 13 9 9 0 0 1-12 2 9 9 0 0 1-12-5Z" fill="#fff" stroke="#1f2d1a" stroke-width="2"/><path d="M31 15h7l4 5-3 6h-7Z" fill="#1f2d1a"/><circle cx="37" cy="19" r="1.500" fill="#fff"/></svg>';
 const GOAT='<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M11 28v10M27 28v10" stroke="#3b2118" stroke-width="4"/><path d="M6 17 4 11M6 17h22l4 6-3 8H9Z" fill="#7a4a35" stroke="#3b2118" stroke-width="2"/><path d="M27 20 31 11h5l5 6-3 5h-5l-3 5Z" fill="#7a4a35" stroke="#3b2118" stroke-width="2"/><path d="M32 11Q28 4 23 6M35 11Q33 3 28 2" fill="none" stroke="#3b2118" stroke-width="2.500"/><path d="M37 22v6" stroke="#3b2118" stroke-width="3"/></svg>';
 let level=0,herd,used,over,busy=false,round=0;
@@ -119,12 +119,14 @@ async function embed(words){
 function cosine(a,b){let d=0,x=0,y=0;for(let i=0;i<a.length;i++){d+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i]}return d/Math.sqrt(x*y)}
 
 // Each animal still outside moves by how far its similarity sits from the field's average.
+// Steps away from the pen are shorter, so one odd word doesn't undo the last one.
 function move(sims){
   const mean=sims.reduce((a,b)=>a+b)/sims.length;
   const sd=Math.sqrt(sims.reduce((a,s)=>a+(s-mean)**2,0)/sims.length)||1;
   herd.forEach((b,i)=>{
     if(b.inPen)return;
-    b.p=Math.max(0,Math.min(100,b.p+Math.max(-1.5,Math.min(2,(sims[i]-mean)/sd))*STEP));
+    const z=Math.max(-1.5,Math.min(2,(sims[i]-mean)/sd));
+    b.p=Math.max(0,Math.min(100,b.p+z*(z<0?BACK:1)*STEP));
     if(b.p>=100)b.inPen=true;
   });
 }
@@ -148,7 +150,7 @@ $('#form').onsubmit=async e=>{
     $('#word').value='';say(LIMIT-used.length===1?'One whistle left.':`${LIMIT-used.length} whistles left.`);
     check();
   }catch(err){
-    if(mine===round)say(err.status===401?'Your connection has expired. Connect again to keep playing.':err.status===402||err.status===403?'Your balance or this game’s budget is used up.':'The whistle got lost on the way. Try again.');
+    if(mine===round)say(err.status===401?'Your connection has expired. Connect again to keep playing.':err.status===402||err.status===403?'This connection can’t pay for a whistle. Disconnect, then connect again with some budget.':'The whistle got lost on the way. Try again.');
   }finally{busy=false;draw();if(!over)$('#word').focus()}
 };
 function check(){
