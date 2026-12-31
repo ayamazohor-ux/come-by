@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Come By</title>
+<meta name="description" content="Herd words by meaning. Whistle one word, and every animal walks toward the pen or away from it.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<script defer src="https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"></script>
+<style>
+:root{--grass:#a9c57c;--dark:#8fb062;--ink:#1f2d1a;--soft:#3f5236;--pen:#dcc79a;--rail:#6b4a2b;--sheep:#fff;--goat:#7a4a35;--sky:#e6efe9;--w:120px;--penw:132px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sky);color:var(--ink);font:17px/1.5 Figtree,system-ui,sans-serif}
+.wrap{max-width:900px;margin:auto;padding:16px 18px 32px}
+header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:10px}
+h1{font-size:32px;font-weight:800;line-height:1.1;margin:0;flex:1 1 180px}
+h2{font-size:22px;line-height:1.25;margin:0 0 6px}
+p{margin:0 0 12px}
+#field{position:relative;background:repeating-linear-gradient(var(--grass) 0 54px,var(--dark) 54px 56px);border-radius:12px;overflow:hidden;list-style:none;margin:0 0 14px;padding:0}
+#field::after{content:"";position:absolute;inset:0 0 0 auto;width:var(--penw);background:var(--pen);border-left:6px solid var(--rail);z-index:0}
+.lane{position:relative;height:56px;z-index:1}
+.beast{position:absolute;top:5px;width:var(--w);height:46px;left:calc((100% - var(--penw) - var(--w))*var(--p)/100);display:flex;align-items:center;transition:left .9s cubic-bezier(.3,.7,.3,1);z-index:1}
+.beast.in{left:calc(100% - var(--w) - 3px)}
+.beast svg{width:44px;height:44px;flex:none}
+.beast b{font-size:16px;font-weight:600;background:#fff;border-radius:5px;padding:1px 6px;margin-left:-3px}
+.goat b{background:var(--goat);color:#fff}
+@media(max-width:560px){:root{--w:98px;--penw:108px}.beast svg{width:32px;height:32px}.beast b{font-size:14px;padding:1px 4px}}
+@media(prefers-reduced-motion:reduce){.beast{transition:none}}
+form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:0 0 6px}
+label{flex:1 1 200px;font-weight:600}
+input{display:block;width:100%;font:inherit;padding:10px 12px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:inherit;margin-top:3px}
+button{font:inherit;font-weight:600;min-height:48px;padding:8px 18px;border:2px solid var(--ink);border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+button.main{background:var(--ink);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #1658a8;outline-offset:2px}
+#msg{min-height:1.5em;margin:6px 0 12px}
+#log{padding:0;margin:0 0 14px;list-style:none;color:var(--soft)}
+#end{background:#fff;border-radius:12px;padding:18px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+footer{border-top:2px solid var(--dark);padding-top:14px;margin-top:22px;font-size:15px;color:var(--soft)}
+footer img{display:block;margin-bottom:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Come By</h1>
+  <polli-connect budget="1" expiry="7" models="openai/text-embedding-3-small"></polli-connect>
+</header>
+<main>
+  <p>Bring every white sheep into the pen and keep the brown goats out. Whistle one word: animals whose words are close to it in meaning walk toward the pen, and the rest back away. You have six whistles.</p>
+  <h2 id="name"></h2>
+  <ul id="field"></ul>
+  <form id="form">
+    <label>Your whistle<input id="word" autocomplete="off" autocapitalize="none" maxlength="24"></label>
+    <button class="main" id="go">Whistle</button>
+  </form>
+  <p id="msg" role="status"></p>
+  <section id="end" hidden></section>
+  <ol id="log"></ol>
+  <div class="row"><button type="button" id="again">Restart this field</button><button type="button" id="next">Next field</button></div>
+</main>
+<footer>
+  <a href="https://pollinations.ai/?ref=badge"><img src="https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg" alt="Made with pollinations.ai"></a>
+  Pollinations turns each word into an embedding, a list of numbers that stands for its meaning. The game compares your whistle with every animal's word and moves each one by how it ranks against the others. Whistles are paid from your own balance and cost a tiny fraction of a cent.
+</footer>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const FIELDS=[
+ {name:'The orchard',sheep:['apple','pear','plum'],goats:['hammer','violin','ferry','candle','glacier']},
+ {name:'The bandstand',sheep:['violin','drum','flute'],goats:['bread','tractor','owl','umbrella','lemon']},
+ {name:'The north slope',sheep:['penguin','glacier','sled'],goats:['camel','parrot','kettle','cactus','volcano']},
+ {name:'The lantern path',sheep:['candle','lamp','sun','firefly'],goats:['shovel','moth','curtain','cave']},
+ {name:'The locked gate',sheep:['key','secret','vault','password'],goats:['door','diary','coin','window']},
+ {name:'The river bend',sheep:['bank','bridge','boat','fish'],goats:['money','tunnel','fork','plane']}
+];
+const LIMIT=6,START=35,STEP=24,MODEL='openai/text-embedding-3-small';
+const SHEEP='<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M13 30v8M28 30v8" stroke="#1f2d1a" stroke-width="4"/><path d="M8 27a7 7 0 0 1 1-12 8 8 0 0 1 13-4 8 8 0 0 1 11 6 7 7 0 0 1-1 13 9 9 0 0 1-12 2 9 9 0 0 1-12-5Z" fill="#fff" stroke="#1f2d1a" stroke-width="2"/><path d="M31 15h7l4 5-3 6h-7Z" fill="#1f2d1a"/><circle cx="37" cy="19" r="1.500" fill="#fff"/></svg>';
+const GOAT='<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M11 28v10M27 28v10" stroke="#3b2118" stroke-width="4"/><path d="M6 17 4 11M6 17h22l4 6-3 8H9Z" fill="#7a4a35" stroke="#3b2118" stroke-width="2"/><path d="M27 20 31 11h5l5 6-3 5h-5l-3 5Z" fill="#7a4a35" stroke="#3b2118" stroke-width="2"/><path d="M32 11Q28 4 23 6M35 11Q33 3 28 2" fill="none" stroke="#3b2118" stroke-width="2.500"/><path d="M37 22v6" stroke="#3b2118" stroke-width="3"/></svg>';
+let level=0,herd,used,over,busy=false,round=0;
+const cache=new Map();
+const connect=$('polli-connect');
+
+function start(){
+  round++;const f=FIELDS[level];used=[];over=false;
+  herd=[...f.sheep.map(w=>({w,sheep:true})),...f.goats.map(w=>({w,sheep:false}))].map(b=>({...b,p:START,inPen:false}));
+  // A fixed shuffle, so a field looks the same each time.
+  herd.sort((a,b)=>hash(a.w)-hash(b.w));
+  $('#name').textContent=`${level+1}. ${f.name}`;
+  $('#field').replaceChildren(...herd.map(b=>{
+    const li=document.createElement('li');li.className='lane';
+    li.innerHTML=`<span class="beast ${b.sheep?'':'goat'}">${b.sheep?SHEEP:GOAT}<b></b></span>`;
+    li.querySelector('b').textContent=b.w;b.el=li;return li}));
+  $('#end').hidden=true;$('#log').replaceChildren();say(connect.apiKey?'':'Connect your Pollinations account at the top to start whistling.');
+  $('#next').textContent=level===FIELDS.length-1?'Back to the first field':'Next field';
+  draw();
+}
+function hash(s){let h=7;for(const c of s)h=(h*31+c.charCodeAt(0))%997;return h}
+function say(t){$('#msg').textContent=t}
+function draw(){
+  herd.forEach(b=>{b.el.firstChild.style.setProperty('--p',b.p);b.el.firstChild.classList.toggle('in',b.inPen);
+    b.el.setAttribute('aria-label',`${b.sheep?'Sheep':'Goat'}, ${b.w}, ${b.inPen?'in the pen':Math.round(b.p)+' percent of the way to the pen'}`)});
+  $('#go').disabled=$('#word').disabled=over;
+}
+
+async function embed(words){
+  const need=[...new Set(words)].filter(w=>!cache.has(w));
+  if(need.length){
+    const r=await fetch('https://gen.pollinations.ai/v1/embeddings',{method:'POST',
+      headers:{Authorization:'Bearer '+connect.apiKey,'Content-Type':'application/json'},body:JSON.stringify({model:MODEL,input:need})});
+    if(!r.ok)throw Object.assign(new Error('api'),{status:r.status});
+    const {data}=await r.json();
+    if(data?.length!==need.length)throw new Error('shape');
+    data.forEach((d,i)=>cache.set(need[d.index??i],d.embedding));
+  }
+  return words.map(w=>cache.get(w));
+}
+function cosine(a,b){let d=0,x=0,y=0;for(let i=0;i<a.length;i++){d+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i]}return d/Math.sqrt(x*y)}
+
+// Each animal still outside moves by how far its similarity sits from the field's average.
+function move(sims){
+  const mean=sims.reduce((a,b)=>a+b)/sims.length;
+  const sd=Math.sqrt(sims.reduce((a,s)=>a+(s-mean)**2,0)/sims.length)||1;
+  herd.forEach((b,i)=>{
+    if(b.inPen)return;
+    b.p=Math.max(0,Math.min(100,b.p+Math.max(-1.5,Math.min(2,(sims[i]-mean)/sd))*STEP));
+    if(b.p>=100)b.inPen=true;
+  });
+}
+
+$('#form').onsubmit=async e=>{
+  e.preventDefault();
+  const w=$('#word').value.trim().toLowerCase();
+  if(busy||over)return;
+  if(!connect.apiKey)return say('Connect your Pollinations account at the top to start whistling.');
+  if(!/^[\p{L}'-]+$/u.test(w))return say('Whistle a single word, using letters only.');
+  if(herd.some(b=>w.includes(b.w)||(w.length>2&&b.w.includes(w))))return say('That is too close to a word on the field. Try a different one.');
+  if(used.includes(w))return say('You already whistled that word.');
+  busy=true;$('#go').disabled=true;say('Listening…');const mine=round;
+  try{
+    const [v,...rest]=await embed([w,...herd.map(b=>b.w)]);
+    if(mine!==round)return;
+    const sims=rest.map(x=>cosine(v,x));
+    used.push(w);move(sims);
+    const top=herd.map((b,i)=>[sims[i],b.w]).sort((a,b)=>b[0]-a[0]).slice(0,3).map(x=>x[1]);
+    const li=document.createElement('li');li.textContent=`${used.length}. “${w}” pulled hardest on ${top[0]}, ${top[1]} and ${top[2]}.`;$('#log').append(li);
+    $('#word').value='';say(LIMIT-used.length===1?'One whistle left.':`${LIMIT-used.length} whistles left.`);
+    check();
+  }catch(err){
+    if(mine===round)say(err.status===401?'Your connection has expired. Connect again to keep playing.':err.status===402||err.status===403?'Your balance or this game’s budget is used up.':'The whistle got lost on the way. Try again.');
+  }finally{busy=false;draw();if(!over)$('#word').focus()}
+};
+function check(){
+  const left=herd.filter(b=>b.sheep&&!b.inPen).length,strays=herd.filter(b=>!b.sheep&&b.inPen).map(b=>b.w);
+  if(left&&used.length<LIMIT)return;
+  over=true;const n=used.length;
+  const head=left?`${left} sheep still on the hill`:strays.length?'All the sheep are in, with company':n<=3?'Perfect herding':'All the sheep are in';
+  const body=(left?'You are out of whistles. ':`It took you ${n} whistle${n===1?'':'s'}. `)+(strays.length?`Goats that got in: ${strays.join(', ')}.`:'No goats got in.');
+  const h=document.createElement('h2'),p=document.createElement('p');h.textContent=head;p.textContent=body;p.style.margin=0;
+  $('#end').replaceChildren(h,p);$('#end').hidden=false;say('');
+}
+$('#again').onclick=start;
+$('#next').onclick=()=>{level=(level+1)%FIELDS.length;start()};
+connect.addEventListener('change',()=>{if(!used.length)say(connect.apiKey?'Ready when you are.':'Connect your Pollinations account at the top to start whistling.')});
+start();
+</script>
+</body>
+</html>
